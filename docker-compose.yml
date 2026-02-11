@@ -1,0 +1,76 @@
+# ==========================================
+# docker-compose.yml - 여러 컨테이너를 한번에 관리
+# ==========================================
+# docker-compose란?
+# - 여러 Docker 컨테이너를 한 번에 띄우고 관리하는 도구
+# - 우리 프로젝트에는 2개의 컨테이너가 필요:
+#   1) MariaDB (데이터베이스)
+#   2) Spring Boot (백엔드 앱)
+#
+# 사용법:
+#   docker-compose up -d       ← 전체 시작 (백그라운드)
+#   docker-compose down        ← 전체 종료
+#   docker-compose logs -f     ← 로그 보기
+#   docker-compose ps          ← 상태 확인
+# ==========================================
+
+version: '3.8'
+
+services:
+
+  # ===== 1) MariaDB 컨테이너 =====
+  db:
+    image: mariadb:10.11           # MariaDB 공식 이미지 사용
+    container_name: finance-db     # 컨테이너 이름
+    restart: always                # 서버 재시작 시 자동으로 다시 시작
+
+    # 환경 변수 (DB 초기 설정)
+    environment:
+      MYSQL_ROOT_PASSWORD: root1234          # root 비밀번호
+      MYSQL_DATABASE: finance_db             # 자동 생성할 데이터베이스
+      MYSQL_USER: dev                        # 앱이 사용할 계정
+      MYSQL_PASSWORD: 1234                   # 앱이 사용할 비밀번호
+
+    # 포트 매핑: 호스트 3306 → 컨테이너 3306
+    # 로컬에서 MySQL Workbench 등으로 접속할 때 사용
+    ports:
+      - "3306:3306"
+
+    # 데이터 영속성: 컨테이너를 삭제해도 데이터가 남아있음
+    volumes:
+      - finance-db-data:/var/lib/mysql
+
+    # 헬스체크: DB가 준비됐는지 확인
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===== 2) Spring Boot 앱 컨테이너 =====
+  app:
+    build: .                         # 현재 디렉토리의 Dockerfile로 빌드
+    container_name: finance-app      # 컨테이너 이름
+    restart: always
+
+    # 포트 매핑: 호스트 8080 → 컨테이너 8080
+    ports:
+      - "8080:8080"
+
+    # 환경 변수로 DB 접속 정보 전달
+    # Docker 네트워크에서는 컨테이너 이름(db)으로 접속
+    # (localhost가 아니라 db!)
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mariadb://db:3306/finance_db
+      SPRING_DATASOURCE_USERNAME: dev
+      SPRING_DATASOURCE_PASSWORD: 1234
+
+    # DB가 먼저 준비된 후에 앱이 시작되도록 설정
+    depends_on:
+      db:
+        condition: service_healthy
+
+# ===== 볼륨 정의 =====
+# Docker가 관리하는 저장소 (컨테이너 삭제해도 데이터 유지)
+volumes:
+  finance-db-data:
